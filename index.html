@@ -648,6 +648,13 @@
         return true;
       }
 
+      function normalizeGender(raw) {
+        const g = String(raw || "").trim().toLowerCase();
+        if (["f", "female", "w", "woman", "women", "lady", "ladies", "girl", "girls"].includes(g)) return "Female";
+        if (["m", "male", "man", "men", "gent", "gents", "boy", "boys", "guy", "guys"].includes(g)) return "Male";
+        return "Unspecified";
+      }
+
       function computeFallbackScore(p) {
         const dupr = parseFloat(p.dupr);
         if (!isNaN(dupr) && dupr > 0) {
@@ -1685,7 +1692,7 @@
             dupr: parts[1] || "",
             reliability: parts[2] || "Medium",
             selfRating: parts[3] || "Intermediate",
-            gender: parts[4] || "Unspecified",
+            gender: normalizeGender(parts[4]),
             notes: parts.slice(5).join(", "),
             lockedPool: "",
             assignedPool: -1,
