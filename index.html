@@ -117,6 +117,9 @@
             <button type="button" id="copyScheduleWhatsAppBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700">
               Copy Results (WhatsApp)
             </button>
+            <button type="button" id="addNextRoundBtn" class="host-only px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500 text-slate-950">
+              + Next Round (Ranked)
+            </button>
             <button type="button" id="regenScheduleBtn" class="host-only px-3 py-1.5 rounded-xl text-xs font-bold bg-lime-400 text-slate-950">
               Regenerate Schedule
             </button>
@@ -672,7 +675,6 @@
         const count = state.poolCount;
         const activePools = state.pools.slice(0, count);
 
-        // Reset assignments
         state.roster.forEach((p) => {
           p.conflict = false;
           p.reason = "";
@@ -692,12 +694,10 @@
           p.assignedPool = -1;
         });
 
-        // Sort unassigned players by score descending
         const unassigned = state.roster
           .filter((p) => p.assignedPool === -1)
           .sort((a, b) => computeFallbackScore(b) - computeFallbackScore(a));
 
-        // 1. Route strictly restricted pools first (Women Only / Men Only)
         unassigned.forEach((p) => {
           if (p.assignedPool !== -1) return;
           const strictIdx = activePools.findIndex(
@@ -710,7 +710,6 @@
           }
         });
 
-        // 2. Distribute remaining into allowed pools evenly by tier
         const remaining = unassigned.filter((p) => p.assignedPool === -1);
         const openIndices = activePools
           .map((pool, i) => ({ i, rule: pool.rule }))
@@ -882,6 +881,89 @@
         return rows;
       }
 
+      /**
+       * Append 1 new round based on:
+       * 1. Fairness (fewest scheduled matches first)
+       * 2. Ranking (current standings: W -> Diff -> PF)
+       * 3. Variety (fewest previous head-to-head meetings)
+       */
+      function addNextFairRankedRound() {
+        if (state.teams.length < 2) {
+          showToast("Need at least 2 teams to generate a round.");
+          return;
+        }
+        const standings = computeStandings();
+        const rankIdx = new Map();
+        standings.forEach((r, i) => rankIdx.set(r.teamId, i));
+
+        // Count scheduled matches & head-to-head history
+        const scheduledCount = new Map();
+        const h2h = new Map();
+        const pairKey = (a, b) => (a < b ? `${a}||${b}` : `${b}||${a}`);
+        state.teams.forEach((t) => scheduledCount.set(t.teamId, 0));
+        state.matches.forEach((m) => {
+          scheduledCount.set(m.teamA, (scheduledCount.get(m.teamA) || 0) + 1);
+          scheduledCount.set(m.teamB, (scheduledCount.get(m.teamB) || 0) + 1);
+          const k = pairKey(m.teamA, m.teamB);
+          h2h.set(k, (h2h.get(k) || 0) + 1);
+        });
+
+        // Sort pool: fewest matches played (fairness), then highest rank
+        const pool = state.teams.map((t) => t.teamId).sort((a, b) => {
+          const diffP = (scheduledCount.get(a) || 0) - (scheduledCount.get(b) || 0);
+          if (diffP !== 0) return diffP;
+          return (rankIdx.get(a) ?? 999) - (rankIdx.get(b) ?? 999);
+        });
+
+        const nextRound = state.matches.reduce((max, m) => Math.max(max, Number(m.round) || 0), 0) + 1;
+        let nextNum = state.matches.length + 1;
+        const used = new Set();
+        const newMatches = [];
+
+        for (let i = 0; i < pool.length; i++) {
+          const a = pool[i];
+          if (used.has(a)) continue;
+
+          // Pick best available opponent: fewest prior meetings, then closest rank
+          let bestB = null;
+          let bestScore = Infinity;
+          for (let j = i + 1; j < pool.length; j++) {
+            const b = pool[j];
+            if (used.has(b)) continue;
+            const meetings = h2h.get(pairKey(a, b)) || 0;
+            const rankGap = Math.abs((rankIdx.get(a) ?? 0) - (rankIdx.get(b) ?? 0));
+            const score = meetings * 100 + rankGap;
+            if (score < bestScore) {
+              bestScore = score;
+              bestB = b;
+            }
+          }
+
+          if (bestB) {
+            used.add(a);
+            used.add(bestB);
+            newMatches.push({
+              id: `m-${nextNum++}-${Date.now()}`,
+              round: nextRound,
+              teamA: a,
+              teamB: bestB,
+              scoreA: "",
+              scoreB: ""
+            });
+          }
+        }
+
+        if (newMatches.length === 0) {
+          showToast("Could not pair any more matches.");
+          return;
+        }
+        state.matches.push(...newMatches);
+        saveState(true);
+        renderSchedule();
+        renderStandings();
+        showToast(`Added Round ${nextRound} (${newMatches.length} fair/ranked matches)!`);
+      }
+
       /* ---------------- RENDER FUNCTIONS ---------------- */
       function renderAll() {
         $("navMatchCount").textContent = state.matches.length;
@@ -939,32 +1021,32 @@
           const isSaved = hasBoth && !isTie && sa >= 0 && sb >= 0;
           return { ...m, courtLabel, isTie, isSaved };
         }).filter((m) => {
-          if (scheduleFilter === "pending") return !m.isSaved;
-          if (scheduleFilter === "saved") return m.isSaved;
-          return true;
-        });
+          const rotHtml = segs.map((s) => {
+            const teamAObj = state.teams.find((t) => t.teamId === m.teamA);
+            const teamBObj = state.teams.find((t) => t.teamId === m.teamB);
+            const resolvePair = (teamObj, codePair) => {
+              if (!teamObj) return codePair;
+              return codePair.split("+").map((code) => {
+                const idx = Number(code.slice(1)) - 1;
+                const mem = teamObj.members[idx];
+                return mem ? escapeHtml(mem.name.split(" ")[0]) : code;
+              }).join("+");
+            };
+            const labelA = resolvePair(teamAObj, s.a);
+            const labelB = resolvePair(teamBObj, s.b);
+            return `<span class="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-[10px] text-slate-300">${s.range}: <strong class="text-lime-300">${labelA}</strong> vs <strong class="text-sky-300">${labelB}</strong></span>`;
+          }).join("");
 
-        if (filtered.length === 0) {
-          container.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-sm text-slate-400">No matches match this filter.</div>`;
-          return;
-        }
-
-        container.innerHTML = filtered.map((m) => {
-          const badgeHtml = m.isTie
-            ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">Tie not allowed</span>`
-            : m.isSaved
-              ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Saved ✓</span>`
-              : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400">Pending</span>`;
-
-          const rotHtml = segs.map((s) => `<span class="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-[10px] text-slate-300">${s.range}: <strong class="text-lime-300">${s.a}</strong> vs <strong class="text-sky-300">${s.b}</strong></span>`).join("");
+          const winA = m.isSaved && Number(m.scoreA) > Number(m.scoreB);
+          const winB = m.isSaved && Number(m.scoreB) > Number(m.scoreA);
 
           const scoreAEl = isPlayerView
-            ? `<div class="w-14 text-center py-2 rounded-xl bg-slate-950 border border-slate-800 font-extrabold text-sm">${m.scoreA === "" ? "-" : escapeHtml(m.scoreA)}</div>`
-            : `<input type="number" min="0" data-mid="${m.id}" data-side="A" value="${escapeAttr(m.scoreA)}" class="score-input w-14 text-center py-2 rounded-xl bg-slate-950 border border-slate-700 font-extrabold text-sm text-white focus:outline-none focus:border-lime-400" placeholder="-" />`;
+            ? `<div class="w-14 text-center py-2 rounded-xl border font-extrabold text-sm ${winA ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300" : "bg-slate-950 border-slate-800 text-slate-200"}">${m.scoreA === "" ? "-" : escapeHtml(m.scoreA)}</div>`
+            : `<input type="number" min="0" data-mid="${m.id}" data-side="A" value="${escapeAttr(m.scoreA)}" class="score-input w-14 text-center py-2 rounded-xl bg-slate-950 border ${winA ? "border-emerald-500/60 text-emerald-300" : "border-slate-700 text-white"} font-extrabold text-sm focus:outline-none focus:border-lime-400" placeholder="-" />`;
 
           const scoreBEl = isPlayerView
-            ? `<div class="w-14 text-center py-2 rounded-xl bg-slate-950 border border-slate-800 font-extrabold text-sm">${m.scoreB === "" ? "-" : escapeHtml(m.scoreB)}</div>`
-            : `<input type="number" min="0" data-mid="${m.id}" data-side="B" value="${escapeAttr(m.scoreB)}" class="score-input w-14 text-center py-2 rounded-xl bg-slate-950 border border-slate-700 font-extrabold text-sm text-white focus:outline-none focus:border-lime-400" placeholder="-" />`;
+            ? `<div class="w-14 text-center py-2 rounded-xl border font-extrabold text-sm ${winB ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300" : "bg-slate-950 border-slate-800 text-slate-200"}">${m.scoreB === "" ? "-" : escapeHtml(m.scoreB)}</div>`
+            : `<input type="number" min="0" data-mid="${m.id}" data-side="B" value="${escapeAttr(m.scoreB)}" class="score-input w-14 text-center py-2 rounded-xl bg-slate-950 border ${winB ? "border-emerald-500/60 text-emerald-300" : "border-slate-700 text-white"} font-extrabold text-sm focus:outline-none focus:border-lime-400" placeholder="-" />`;
 
           return `
             <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2.5" data-card-mid="${m.id}">
@@ -995,7 +1077,6 @@
           `;
         }).join("");
 
-        // Wire score inputs
         container.querySelectorAll(".score-input").forEach((inp) => {
           inp.addEventListener("input", (e) => {
             const mid = e.target.dataset.mid;
@@ -1007,7 +1088,6 @@
             if (side === "A") match.scoreA = val; else match.scoreB = val;
             updateMatchCardBadge(match);
             renderStandings();
-            // Save to localStorage ONLY while typing so the keyboard never dismisses
             state.updatedAt = Date.now();
             try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
           });
@@ -1216,7 +1296,6 @@
         $("startLiveDrawBtn").disabled = !canDraw;
         $("instantDrawBtn").disabled = !canDraw;
 
-        // Draw stage
         const stage = $("drawStageCard");
         if (!state.draw) {
           stage.classList.add("hidden");
@@ -1359,9 +1438,32 @@
           updateLiveBadge(true, `Live: ${liveRoomId}`);
 
           const docRef = fbDb.collection("dreambreaker_rooms").doc(liveRoomId);
-          if (!asViewer && !isPlayerView) {
-            pushLiveState(true);
-          }
+
+          // Safe Pull-Before-Push: never overwrite an existing room from a brand-new blank device
+          docRef.get().then((initialSnap) => {
+            if (initialSnap.exists) {
+              const data = initialSnap.data();
+              const hasLocalData = (state.teams && state.teams.length > 0) || (state.matches && state.matches.length > 0);
+              if (asViewer || isPlayerView || !hasLocalData || (data.updatedAt && data.updatedAt >= (state.updatedAt || 0))) {
+                if (Array.isArray(data.teams)) state.teams = data.teams;
+                if (Array.isArray(data.matches)) state.matches = data.matches;
+                if (data.courts) state.courts = data.courts;
+                if (data.targetScore) state.targetScore = data.targetScore;
+                if (data.rotateEvery) state.rotateEvery = data.rotateEvery;
+                if (data.hostPin) state.hostPin = data.hostPin;
+                state.updatedAt = data.updatedAt || Date.now();
+                renderAll();
+              } else if (!asViewer && !isPlayerView && hasLocalData) {
+                pushLiveState(true);
+              }
+            } else if (!asViewer && !isPlayerView) {
+              pushLiveState(true);
+            }
+          }).catch((err) => {
+            console.warn("Firestore initial pull error:", err);
+            $("syncStatusNote").textContent = "Read error: " + (err.message || "Check Firestore rules.");
+          });
+
           fbUnsub = docRef.onSnapshot((snap) => {
             if (!snap.exists) {
               if (asViewer) {
@@ -1371,7 +1473,6 @@
               return;
             }
             const data = snap.data();
-            // Skip echo on Host while typing in a score box so the mobile keyboard never dismisses
             const activeEl = document.activeElement;
             const isHostTyping = !isPlayerView && !asViewer && activeEl && activeEl.classList && activeEl.classList.contains("score-input");
             if (isHostTyping) return;
@@ -1512,6 +1613,7 @@
       document.querySelectorAll(".sched-filter-btn").forEach((b) => {
         b.addEventListener("click", () => { scheduleFilter = b.dataset.filter; renderSchedule(); });
       });
+      $("addNextRoundBtn").addEventListener("click", addNextFairRankedRound);
       $("regenScheduleBtn").addEventListener("click", () => {
         generateRoundRobin();
         saveState(true);
