@@ -358,6 +358,14 @@
 
       const STORAGE_KEY = "dreambreaker_scheduler_v2";
       const SYNC_CONFIG_KEY = "dreambreaker_live_sync_v1";
+      const DEFAULT_FIREBASE_CONFIG = {
+        apiKey: "AIzaSyCcXIdaMJPBWqRGJUnX5W_28FbsmRKM7-I",
+        authDomain: "dreambreaker-draw.firebaseapp.com",
+        projectId: "dreambreaker-draw",
+        storageBucket: "dreambreaker-draw.firebasestorage.app",
+        messagingSenderId: "9231786865",
+        appId: "1:9231786865:web:dc94f13a89a2dd92910cd0"
+      };
       const POOL_COLORS = ["#38bdf8", "#a3e635", "#f59e0b", "#e879f9"];
       const POOL_LABELS = ["Pool A", "Pool B", "Pool C", "Pool D"];
       const SLOT_LABELS = ["A1", "A2", "A3", "A4"];
@@ -402,9 +410,10 @@
             if (roomId) {
               isPlayerViewOnly = true;
               const existing = loadSyncConfig();
-              if (existing && existing.firebaseConfig) {
-                syncConfig = { roomId, firebaseConfig: existing.firebaseConfig };
-              }
+              syncConfig = {
+                roomId,
+                firebaseConfig: (existing && existing.firebaseConfig) ? existing.firebaseConfig : DEFAULT_FIREBASE_CONFIG
+              };
             }
           } else if (hash.startsWith("#view=")) {
             const encoded = decodeURIComponent(hash.slice(6));
@@ -1206,7 +1215,7 @@
       document.getElementById("liveSyncBadgeBtn").addEventListener("click", () => {
         const cur = syncConfig || loadSyncConfig();
         document.getElementById("syncRoomIdInput").value = cur ? cur.roomId : "";
-        document.getElementById("syncFirebaseConfigInput").value = cur ? JSON.stringify(cur.firebaseConfig, null, 2) : "";
+        document.getElementById("syncFirebaseConfigInput").value = JSON.stringify(cur ? cur.firebaseConfig : DEFAULT_FIREBASE_CONFIG, null, 2);
         syncModal.classList.add("open");
       });
       document.getElementById("genRoomIdBtn").addEventListener("click", () => {
@@ -1243,7 +1252,10 @@
 
       window.onload = function () {
         const savedSync = loadSyncConfig();
-        if (savedSync) connectLiveSync(syncConfig || savedSync, false);
+        const activeSync = syncConfig || savedSync;
+        if (activeSync && activeSync.roomId) {
+          connectLiveSync(activeSync, false);
+        }
         renderAll();
       };
     })();
