@@ -322,17 +322,21 @@
           </div>
         </div>
         <div>
+          <label for="syncHostPinInput" class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Host PIN (locks Player View)</label>
+          <input type="text" id="syncHostPinInput" maxlength="8" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-lime-400" placeholder="Default: 1234" />
+        </div>
+        <div>
           <label for="syncFirebaseConfigInput" class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Firebase Config JSON</label>
-          <textarea id="syncFirebaseConfigInput" rows="5" class="w-full rounded-xl bg-slate-900 border border-slate-700 p-2.5 text-[11px] font-mono text-slate-100 focus:outline-none focus:border-lime-400" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'></textarea>
-        </div>
-        <div id="syncStatusNote" class="text-[11px] text-slate-400">Status: Not connected (using localStorage only).</div>
-      </div>
-      <div class="flex items-center justify-between gap-2 pt-2">
-        <button type="button" id="disconnectSyncBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-500/15 border border-red-500/40 text-red-300">Disconnect</button>
-        <div class="flex gap-2">
-          <button type="button" id="closeSyncModalBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">Close</button>
-          <button type="button" id="connectSyncBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-lime-400 text-slate-950">Connect &amp; Sync</button>
-        </div>
+  <!-- Custom Host PIN Modal -->
+  <div class="modal-overlay" id="pinModal" role="dialog" aria-modal="true" aria-labelledby="pinModalTitle">
+    <div class="glass rounded-2xl p-5 w-full max-w-xs space-y-3 border border-slate-700 shadow-2xl">
+      <h3 id="pinModalTitle" class="text-base font-extrabold">Enter Host PIN</h3>
+      <p class="text-xs text-slate-400">Player View is locked. Enter the Host PIN to unlock editing.</p>
+      <input type="password" id="pinEntryInput" inputmode="numeric" maxlength="8" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2.5 text-center text-lg font-extrabold tracking-widest text-white focus:outline-none focus:border-lime-400" placeholder="••••" />
+      <div id="pinErrorMsg" class="text-[11px] text-rose-400 hidden text-center font-semibold">Incorrect PIN. Try again.</div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" id="pinCancelBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">Cancel</button>
+        <button type="button" id="pinUnlockBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-lime-400 text-slate-950">Unlock Host</button>
       </div>
     </div>
   </div>
@@ -394,6 +398,7 @@
           courtsAvailable: 2,
           rotationTarget: 21,
           rotationStep: 4,
+          hostPin: "1234",
           roster: [], // { id, name, dupr, reliability, selfRating, gender, notes, assignedPool }
           drawSession: null, // { teams, unassigned, steps, revealedCount }
           activeTeams: [], // { teamId, members: [{ name, poolIdx, slot }] }
@@ -777,6 +782,12 @@
             updateMatchCardStatus(match);
             saveState();
             renderStandings();
+            if (!isPlayerViewOnly && firestoreDb && syncConfig && syncConfig.roomId) {
+              if (match.scoreA !== "" && match.scoreB !== "" && Number(match.scoreA) !== Number(match.scoreB)) {
+                clearTimeout(syncPushTimer);
+                pushLiveState();
+              }
+            }
           });
 
           inp.addEventListener("change", (e) => {
@@ -1039,11 +1050,12 @@
           courtsAvailable: Number(state.courtsAvailable) || 2,
           rotationTarget: Number(state.rotationTarget) || 21,
           rotationStep: Number(state.rotationStep) || 4,
+          hostPin: String(state.hostPin || "1234"),
           activeTeams: state.activeTeams,
           matches: state.matches,
           updatedAt: new Date().toISOString()
         };
-        firestoreDb.collection("dreambreaker_rooms").doc(syncConfig.roomId).set(payload, { merge: true })
+        firestoreDb.collection("dreambreaker_rooms").doc(syncConfig.roomId).set(payload)
           .then(() => {
             updateLiveSyncBadge(`Live: ${syncConfig.roomId}`, "ok");
             document.getElementById("syncStatusNote").textContent = `Connected • Last pushed ${new Date().toLocaleTimeString()}`;
@@ -1071,6 +1083,7 @@
             state.courtsAvailable = Number(data.courtsAvailable) || 2;
             state.rotationTarget = Number(data.rotationTarget) || 21;
             state.rotationStep = Number(data.rotationStep) || 4;
+            if (data.hostPin) state.hostPin = String(data.hostPin);
             state.activeTeams = Array.isArray(data.activeTeams) ? data.activeTeams : [];
             state.matches = Array.isArray(data.matches) ? data.matches : [];
             renderAll();
@@ -1095,9 +1108,35 @@
       document.getElementById("topbarTeamBadge").addEventListener("click", () => switchView("standings"));
 
       document.getElementById("modeToggleBtn").addEventListener("click", () => {
-        isPlayerViewOnly = !isPlayerViewOnly;
-        if (isPlayerViewOnly) switchView("schedule");
-        else renderAll();
+        if (isPlayerViewOnly) {
+          document.getElementById("pinEntryInput").value = "";
+          document.getElementById("pinErrorMsg").classList.add("hidden");
+          document.getElementById("pinModal").classList.add("open");
+          setTimeout(() => document.getElementById("pinEntryInput").focus(), 100);
+          return;
+        }
+        isPlayerViewOnly = true;
+        switchView("schedule");
+        showToast("Switched to Player View (PIN locked).");
+      });
+
+      document.getElementById("pinCancelBtn").addEventListener("click", () => {
+        document.getElementById("pinModal").classList.remove("open");
+      });
+      document.getElementById("pinUnlockBtn").addEventListener("click", () => {
+        const entered = document.getElementById("pinEntryInput").value.trim();
+        const expected = String(state.hostPin || "1234").trim();
+        if (entered === expected) {
+          document.getElementById("pinModal").classList.remove("open");
+          isPlayerViewOnly = false;
+          renderAll();
+          showToast("Host Mode unlocked!");
+        } else {
+          document.getElementById("pinErrorMsg").classList.remove("hidden");
+        }
+      });
+      document.getElementById("pinEntryInput").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") document.getElementById("pinUnlockBtn").click();
       });
 
       document.getElementById("sharePlayerLinkBtn").addEventListener("click", () => {
@@ -1248,6 +1287,7 @@
       document.getElementById("liveSyncBadgeBtn").addEventListener("click", () => {
         const cur = syncConfig || loadSyncConfig();
         document.getElementById("syncRoomIdInput").value = cur ? cur.roomId : "";
+        document.getElementById("syncHostPinInput").value = state.hostPin || "1234";
         document.getElementById("syncFirebaseConfigInput").value = JSON.stringify(cur ? cur.firebaseConfig : DEFAULT_FIREBASE_CONFIG, null, 2);
         syncModal.classList.add("open");
       });
@@ -1265,6 +1305,11 @@
       document.getElementById("connectSyncBtn").addEventListener("click", () => {
         const roomId = document.getElementById("syncRoomIdInput").value.trim().replace(/[^a-zA-Z0-9_-]/g, "");
         if (!roomId) return showToast("Enter a valid Room ID.");
+        const newPin = document.getElementById("syncHostPinInput").value.trim();
+        if (newPin) {
+          state.hostPin = newPin;
+          saveState();
+        }
         try {
           const parsed = JSON.parse(document.getElementById("syncFirebaseConfigInput").value.trim());
           if (!parsed.projectId || !parsed.apiKey) return showToast("Config needs apiKey & projectId.");
