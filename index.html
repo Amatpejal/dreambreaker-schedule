@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dreambreaker Scheduler</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Firebase Compat SDK for optional Live Sync across devices -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    :root {
+      --bg: #090d16;
+      --surface: #111827;
+      --card: #172033;
+      --border: #263248;
+      --accent: #a3e635;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --cyan: #22d3ee;
+      --danger: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at 12% 10%, rgba(16, 185, 129, 0.14), transparent 36%),
+        radial-gradient(circle at 88% 85%, rgba(163, 230, 53, 0.08), transparent 38%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .glass {
+      background: rgba(17, 24, 39, 0.92);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+    }
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 7, 18, 0.72);
+      backdrop-filter: blur(4px);
+      z-index: 50;
+      display: none;
+    }
+    .drawer-backdrop.open { display: block; }
+    .drawer {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 280px;
+      max-width: 82vw;
+      background: #0f172a;
+      border-right: 1px solid var(--border);
+      z-index: 60;
+      transform: translateX(-100%);
+      transition: transform 0.22s ease;
+      display: flex;
+      flex-direction: column;
+    }
+    .drawer.open { transform: translateX(0); }
+    .view-section { display: none; }
+    .view-section.active { display: block; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid var(--accent);
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 100;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 15, 0.78);
+      backdrop-filter: blur(6px);
+      z-index: 80;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-overlay.open { display: flex; }
+  </style>
+</head>
+<body class="pb-12">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-40 glass border-b border-slate-800 px-3 sm:px-5 py-3 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-3 min-w-0">
+      <button type="button" id="menuOpenBtn" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 shrink-0" aria-label="Open menu">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <line x1="3" y1="18" x2="21" y2="18" />
+        </svg>
+      </button>
+      <div class="min-w-0">
+        <h1 class="text-base sm:text-lg font-extrabold tracking-tight truncate">Dreambreaker Scheduler</h1>
+        <p id="topbarSubtitle" class="text-[11px] text-slate-400 truncate">Schedule &amp; Scores</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+      <button type="button" id="liveSyncBadgeBtn" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700">Live: Off</button>
+      <button type="button" id="modeToggleBtn" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-lime-500/40 bg-lime-500/15 text-lime-300 hover:bg-lime-500/25">Host Mode</button>
+      <button type="button" id="sharePlayerLinkBtn" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-cyan-500/40 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25">Share View</button>
+      <button type="button" id="topbarTeamBadge" class="px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-800 text-slate-200">0 Teams</button>
+    </div>
+  </header>
+
+  <!-- Slide-out Left Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="leftDrawer" aria-label="Navigation menu">
+    <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span class="text-2xl">🏓</span>
+        <div>
+          <div class="font-extrabold text-sm">Dreambreaker</div>
+          <div class="text-[11px] text-slate-400">Local &amp; Live PWA</div>
+        </div>
+      </div>
+      <button type="button" id="menuCloseBtn" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">&times;</button>
+    </div>
+
+    <nav class="p-3 flex-1 flex flex-col gap-1.5">
+      <button type="button" data-nav="schedule" class="nav-item w-full text-left px-3 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between bg-slate-800 text-white">
+        <span>📅 Schedule &amp; Scores</span>
+      </button>
+      <button type="button" data-nav="standings" class="nav-item w-full text-left px-3 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between text-slate-300 hover:bg-slate-800/70">
+        <span>🏆 Teams &amp; Standings</span>
+      </button>
+      <button type="button" data-nav="roster" id="navRosterBtn" class="nav-item host-only w-full text-left px-3 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between text-slate-300 hover:bg-slate-800/70">
+        <span>🧠 AI Roster &amp; Pools</span>
+        <span id="navRosterCount" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700">0</span>
+      </button>
+      <button type="button" data-nav="draw" id="navDrawBtn" class="nav-item host-only w-full text-left px-3 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between text-slate-300 hover:bg-slate-800/70">
+        <span>🎲 Pool Setup &amp; Live Draw</span>
+      </button>
+    </nav>
+
+    <div class="p-3 border-t border-slate-800 flex flex-col gap-2">
+      <button type="button" id="navResetAllBtn" class="host-only w-full px-3 py-2 rounded-xl text-xs font-bold border border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20">Reset All Data</button>
+      <div class="text-[10px] text-slate-500 text-center">Saved offline in localStorage</div>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="max-w-5xl mx-auto px-3 sm:px-5 pt-4 space-y-4">
+
+    <!-- 1. SCHEDULE & SCORES VIEW -->
+    <section id="view-schedule" class="view-section active space-y-4">
+      <div class="glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex bg-slate-900 border border-slate-700 rounded-xl p-1 gap-1" id="matchFilterGroup">
+            <button type="button" data-filter="all" class="filter-btn px-3 py-1 rounded-lg text-xs font-bold bg-lime-400 text-slate-950">All</button>
+            <button type="button" data-filter="pending" class="filter-btn px-3 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white">Pending</button>
+            <button type="button" data-filter="saved" class="filter-btn px-3 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white">Saved</button>
+          </div>
+          <button type="button" id="copyResultsWhatsAppBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25">Copy Results (WA)</button>
+        </div>
+
+        <div class="host-only flex flex-wrap items-center gap-2 text-xs">
+          <label class="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5">
+            <span class="text-slate-400 font-semibold">Courts</span>
+            <input type="number" id="courtsInput" min="1" max="12" value="2" class="w-11 bg-transparent font-extrabold text-lime-300 text-center focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5">
+            <span class="text-slate-400 font-semibold">Play To</span>
+            <input type="number" id="targetScoreInput" min="5" max="99" value="21" class="w-11 bg-transparent font-extrabold text-lime-300 text-center focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5">
+            <span class="text-slate-400 font-semibold">Rotate</span>
+            <input type="number" id="rotateStepInput" min="1" max="50" value="4" class="w-11 bg-transparent font-extrabold text-lime-300 text-center focus:outline-none" />
+          </label>
+        </div>
+      </div>
+
+      <div id="matchesList" class="space-y-3"></div>
+    </section>
+
+    <!-- 2. TEAMS & STANDINGS VIEW -->
+    <section id="view-standings" class="view-section space-y-4">
+      <div class="glass rounded-2xl p-4 overflow-x-auto">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm sm:text-base font-extrabold">Live Standings</h2>
+          <span class="text-xs text-slate-400">Sorted by Wins &rarr; Point Diff</span>
+        </div>
+        <table class="w-full text-left border-collapse text-xs sm:text-sm min-w-[460px]">
+          <thead>
+            <tr class="border-b border-slate-800 text-slate-400 uppercase text-[11px]">
+              <th class="py-2 pr-2">#</th>
+              <th class="py-2 px-2">Team</th>
+              <th class="py-2 px-2 text-center">P</th>
+              <th class="py-2 px-2 text-center">W</th>
+              <th class="py-2 px-2 text-center">L</th>
+              <th class="py-2 px-2 text-center">PF</th>
+              <th class="py-2 px-2 text-center">PA</th>
+              <th class="py-2 pl-2 text-center">Diff</th>
+            </tr>
+          </thead>
+          <tbody id="standingsBody" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
+
+      <div class="glass rounded-2xl p-4">
+        <h3 class="text-sm sm:text-base font-extrabold mb-2">Teams Roster</h3>
+        <div id="standingsTeamsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+
+      <div class="glass rounded-2xl p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 class="text-sm sm:text-base font-extrabold">A1–A4 Dreambreaker Rotation Reference</h3>
+          <span id="rotationRefBadge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-lime-500/15 text-lime-300 border border-lime-500/30">To 21 • Rotate every 4</span>
+        </div>
+        <div id="rotationRefGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- 3. AI ROSTER & POOLS VIEW (HOST ONLY) -->
+    <section id="view-roster" class="view-section space-y-4">
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm sm:text-base font-extrabold">Pool Rules &amp; Count</h2>
+            <p class="text-xs text-slate-400">Set pool restrictions (e.g., Pool D = Women Only) before auto-sorting.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-slate-400 font-semibold">Pools</span>
+            <div class="inline-flex bg-slate-900 border border-slate-700 rounded-xl p-1 gap-1" id="rosterPoolCountBtns">
+              <button type="button" data-pcount="2" class="px-3 py-1 rounded-lg text-xs font-bold text-slate-300">2</button>
+              <button type="button" data-pcount="3" class="px-3 py-1 rounded-lg text-xs font-bold text-slate-300">3</button>
+              <button type="button" data-pcount="4" class="px-3 py-1 rounded-lg text-xs font-bold bg-lime-400 text-slate-950">4</button>
+            </div>
+          </div>
+        </div>
+        <div id="poolRulesStrip" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2"></div>
+      </div>
+
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm sm:text-base font-extrabold">Bulk Import Players (CSV)</h2>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="loadSampleRosterBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 border border-slate-700 hover:bg-slate-700">Load 16 Sample</button>
+            <button type="button" id="smartSortBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-lime-400 to-emerald-400 text-slate-950 hover:brightness-105">Smart-Sort into Pools</button>
+          </div>
+        </div>
+        <textarea id="bulkImportInput" rows="4" class="w-full rounded-xl bg-slate-900 border border-slate-700 p-3 text-xs font-mono text-slate-100 focus:outline-none focus:border-lime-400" placeholder="Name, DUPR, Reliability (High/Medium/Low), Self-Rating, Gender (Male/Female), Notes"></textarea>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <button type="button" id="importLinesBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/30">Import Lines</button>
+          <button type="button" id="clearRosterBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-500/15 border border-red-500/35 text-red-300 hover:bg-red-500/25">Clear Roster</button>
+        </div>
+      </div>
+
+      <div class="glass rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-extrabold">Players (<span id="rosterTotalCount">0</span>)</h3>
+          <span class="text-xs text-slate-400">Tap ▲ / ▼ to nudge pools manually</span>
+        </div>
+        <div id="rosterList" class="grid grid-cols-1 md:grid-cols-2 gap-2.5"></div>
+      </div>
+    </section>
+
+    <!-- 4. POOL SETUP & LIVE DRAW VIEW (HOST ONLY) -->
+    <section id="view-draw" class="view-section space-y-4">
+      <div class="glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm sm:text-base font-extrabold">Live Draw Stage</h2>
+          <p id="drawStatusText" class="text-xs text-slate-400">Shuffle each pool independently and reveal Team 1..N live.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="prepareDrawBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 border border-slate-700 hover:bg-slate-700">Shuffle Pools</button>
+          <button type="button" id="revealNextPickBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-lime-400 text-slate-950 hover:brightness-105" disabled>Reveal Next Pick</button>
+          <button type="button" id="revealAllPicksBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30" disabled>Reveal All</button>
+          <button type="button" id="applyTeamsToScheduleBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/30" disabled>Apply to Schedule</button>
+        </div>
+      </div>
+
+      <div id="drawTeamsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+
+      <div id="drawReservesBox" class="glass rounded-2xl p-4 hidden">
+        <h3 class="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-2">Reserve / Unassigned Players</h3>
+        <div id="drawReservesList" class="flex flex-wrap gap-2"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Live Sync (Firebase) Modal -->
+  <div class="modal-overlay" id="liveSyncModal" role="dialog" aria-modal="true" aria-labelledby="liveSyncTitle">
+    <div class="glass rounded-2xl p-5 w-full max-w-md space-y-3 border border-slate-700 shadow-2xl">
+      <div>
+        <h3 id="liveSyncTitle" class="text-base font-extrabold">Live Sync Across Devices (Firebase)</h3>
+        <p class="text-xs text-slate-400 mt-1">Paste your Firebase Web Config JSON and a Room ID so players can watch live scores on their own phones.</p>
+      </div>
+      <div class="space-y-2.5">
+        <div>
+          <label for="syncRoomIdInput" class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Room ID</label>
+          <div class="flex gap-2">
+            <input type="text" id="syncRoomIdInput" class="flex-1 rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-lime-400" placeholder="e.g. splendid-kl-2026" />
+            <button type="button" id="genRoomIdBtn" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 border border-slate-700 hover:bg-slate-700">New</button>
+          </div>
+        </div>
+        <div>
+          <label for="syncFirebaseConfigInput" class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Firebase Config JSON</label>
+          <textarea id="syncFirebaseConfigInput" rows="5" class="w-full rounded-xl bg-slate-900 border border-slate-700 p-2.5 text-[11px] font-mono text-slate-100 focus:outline-none focus:border-lime-400" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'></textarea>
+        </div>
+        <div id="syncStatusNote" class="text-[11px] text-slate-400">Status: Not connected (using localStorage only).</div>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-2">
+        <button type="button" id="disconnectSyncBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-500/15 border border-red-500/40 text-red-300">Disconnect</button>
+        <div class="flex gap-2">
+          <button type="button" id="closeSyncModalBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">Close</button>
+          <button type="button" id="connectSyncBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-lime-400 text-slate-950">Connect &amp; Sync</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Confirm Modal -->
+  <div class="modal-overlay" id="confirmModal" role="alertdialog" aria-modal="true">
+    <div class="glass rounded-2xl p-5 w-full max-w-sm space-y-3 border border-slate-700 shadow-2xl">
+      <h3 id="confirmTitle" class="text-base font-extrabold">Confirm</h3>
+      <p id="confirmMessage" class="text-xs text-slate-300"></p>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" id="confirmCancelBtn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300">Cancel</button>
+        <button type="button" id="confirmOkBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-red-500 text-white">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toastMsg" role="status" aria-live="polite">Saved</div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const STORAGE_KEY = "dreambreaker_scheduler_v2";
+      const SYNC_CONFIG_KEY = "dreambreaker_live_sync_v1";
+      const POOL_COLORS = ["#38bdf8", "#a3e635", "#f59e0b", "#e879f9"];
+      const POOL_LABELS = ["Pool A", "Pool B", "Pool C", "Pool D"];
+      const SLOT_LABELS = ["A1", "A2", "A3", "A4"];
+      const PAIR_SEQUENCE = [
+        { teamA: "A1 + A2", teamB: "B1 + B2", out: "A3, A4 / B3, B4" },
+        { teamA: "A3 + A4", teamB: "B3 + B4", out: "A1, A2 / B1, B2" },
+        { teamA: "A1 + A3", teamB: "B1 + B3", out: "A2, A4 / B2, B4" },
+        { teamA: "A2 + A4", teamB: "B2 + B4", out: "A1, A3 / B1, B3" },
+        { teamA: "A1 + A4", teamB: "B1 + B4", out: "A2, A3 / B2, B3" },
+        { teamA: "A2 + A3", teamB: "B2 + B3", out: "A1, A4 / B1, B4" }
+      ];
+
+      let isPlayerViewOnly = false;
+      let matchFilter = "all";
+      let confirmAction = null;
+      let syncConfig = null;
+      let firestoreDb = null;
+      let liveUnsubscribe = null;
+      let syncPushTimer = null;
+      let isApplyingRemote = false;
+
+      function createDefaultState() {
+        return {
+          poolCount: 4,
+          poolRules: ["Open", "Open", "Open", "Women Only"],
+          courtsAvailable: 2,
+          rotationTarget: 21,
+          rotationStep: 4,
+          roster: [], // { id, name, dupr, reliability, selfRating, gender, notes, assignedPool }
+          drawSession: null, // { teams, unassigned, steps, revealedCount }
+          activeTeams: [], // { teamId, members: [{ name, poolIdx, slot }] }
+          matches: [] // { id, round, court, teamA, teamB, scoreA, scoreB }
+        };
+      }
+
+      function loadState() {
+        const base = createDefaultState();
+        try {
+          const hash = window.location.hash || "";
+          if (hash.startsWith("#live=")) {
+            const roomId = decodeURIComponent(hash.slice(6)).trim();
+            if (roomId) {
+              isPlayerViewOnly = true;
+              const existing = loadSyncConfig();
+              if (existing && existing.firebaseConfig) {
+                syncConfig = { roomId, firebaseConfig: existing.firebaseConfig };
+              }
+            }
+          } else if (hash.startsWith("#view=")) {
+            const encoded = decodeURIComponent(hash.slice(6));
+            const shared = JSON.parse(decodeURIComponent(escape(atob(encoded))));
+            isPlayerViewOnly = true;
+            return { ...base, ...shared };
+          }
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return base;
+          const parsed = JSON.parse(raw);
+          return { ...base, ...parsed };
+        } catch (err) {
+          console.warn("Load state warning:", err);
+          return base;
+        }
+      }
+
+      function loadSyncConfig() {
+        try {
+          const raw = localStorage.getItem(SYNC_CONFIG_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.roomId && parsed.firebaseConfig && parsed.firebaseConfig.projectId) return parsed;
+        } catch (err) {
+          console.warn("Sync config load error:", err);
+        }
+        return null;
+      }
+
+      function saveSyncConfig(cfg) {
+        syncConfig = cfg;
+        try {
+          if (cfg) localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(cfg));
+          else localStorage.removeItem(SYNC_CONFIG_KEY);
+        } catch (err) {
+          console.warn("Sync config save error:", err);
+        }
+      }
+
+      let state = loadState();
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          console.warn("Save state error:", err);
+        }
+        if (!isPlayerViewOnly && !isApplyingRemote && firestoreDb && syncConfig && syncConfig.roomId) {
+          clearTimeout(syncPushTimer);
+          syncPushTimer = setTimeout(() => pushLiveState(), 350);
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById("toastMsg");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+      }
+
+      function openConfirm(title, message, onOk) {
+        document.getElementById("confirmTitle").textContent = title;
+        document.getElementById("confirmMessage").textContent = message;
+        confirmAction = onOk;
+        document.getElementById("confirmModal").classList.add("open");
+      }
+
+      function copyTextToClipboard(text, successMsg) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        showToast(successMsg);
+      }
+
+      function shuffleArray(list) {
+        const arr = [...list];
+        for (let i = arr.length - 1; i > 0; i--) {
+          let j;
+          if (window.crypto && window.crypto.getRandomValues) {
+            const buf = new Uint32Array(1);
+            window.crypto.getRandomValues(buf);
+            j = buf[0] % (i + 1);
+          } else {
+            j = Math.floor(Math.random() * (i + 1));
+          }
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        return arr;
+      }
+
+      /* ---------------- Navigation & Mode ---------------- */
+      const leftDrawer = document.getElementById("leftDrawer");
+      const drawerBackdrop = document.getElementById("drawerBackdrop");
+      function openDrawer() { leftDrawer.classList.add("open"); drawerBackdrop.classList.add("open"); }
+      function closeDrawer() { leftDrawer.classList.remove("open"); drawerBackdrop.classList.remove("open"); }
+
+      function switchView(name) {
+        if (isPlayerViewOnly && (name === "roster" || name === "draw")) name = "schedule";
+        document.querySelectorAll(".view-section").forEach((s) => s.classList.remove("active"));
+        const target = document.getElementById(`view-${name}`);
+        if (target) target.classList.add("active");
+
+        document.querySelectorAll(".nav-item").forEach((btn) => {
+          const active = btn.dataset.nav === name;
+          btn.classList.toggle("bg-slate-800", active);
+          btn.classList.toggle("text-white", active);
+          btn.classList.toggle("text-slate-300", !active);
+        });
+
+        const titles = {
+          schedule: "Schedule & Scores",
+          standings: "Teams & Standings",
+          roster: "AI Roster & Pool Rules",
+          draw: "Pool Setup & Live Draw"
+        };
+        document.getElementById("topbarSubtitle").textContent = titles[name] || "Dreambreaker";
+        closeDrawer();
+        renderAll();
+      }
+
+      function applyModeUI() {
+        document.querySelectorAll(".host-only").forEach((el) => {
+          el.style.display = isPlayerViewOnly ? "none" : "";
+        });
+        const modeBtn = document.getElementById("modeToggleBtn");
+        if (isPlayerViewOnly) {
+          modeBtn.textContent = "Player View";
+          modeBtn.className = "px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-amber-500/40 bg-amber-500/15 text-amber-300";
+        } else {
+          modeBtn.textContent = "Host Mode";
+          modeBtn.className = "px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-lime-500/40 bg-lime-500/15 text-lime-300";
+        }
+      }
+
+      /* ---------------- Rotation Generator ---------------- */
+      function buildRotationSteps(target, step) {
+        const t = Math.max(5, Number(target) || 21);
+        const s = Math.max(1, Number(step) || 4);
+        const steps = [];
+        let start = 0;
+        let idx = 0;
+        while (start < t) {
+          const end = Math.min(t, start + s);
+          const pair = PAIR_SEQUENCE[idx % PAIR_SEQUENCE.length];
+          steps.push({ range: `${start === 0 ? 0 : start + 1}–${end}`, ...pair });
+          start = end;
+          idx++;
+        }
+        return steps;
+      }
+
+      /* ---------------- Round Robin Generator ---------------- */
+      function generateRoundRobin(teams, courts) {
+        if (!teams || teams.length < 2) return [];
+        const list = teams.map((t) => t.teamId);
+        if (list.length % 2 === 1) list.push("BYE");
+        const n = list.length;
+        const rounds = n - 1;
+        const matches = [];
+        let mId = 1;
+
+        for (let r = 0; r < rounds; r++) {
+          let courtNum = 1;
+          for (let i = 0; i < n / 2; i++) {
+            const a = list[i];
+            const b = list[n - 1 - i];
+            if (a !== "BYE" && b !== "BYE") {
+              const courtLabel = courtNum <= courts ? `Court ${courtNum}` : "Waiting / Next Up";
+              matches.push({ id: `M${mId++}`, round: r + 1, court: courtLabel, teamA: a, teamB: b, scoreA: "", scoreB: "" });
+              courtNum++;
+            }
+          }
+          const last = list.pop();
+          list.splice(1, 0, last);
+        }
+        return matches;
+      }
+
+      /* ---------------- Smart Sort into Pools ---------------- */
+      function computeScore(p) {
+        const dupr = parseFloat(p.dupr);
+        if (!isNaN(dupr) && dupr > 0) return dupr;
+        const map = { "Anchor/Strong": 3.55, "Intermediate": 3.1, "Developing": 2.75, "Beginner": 2.4 };
+        return map[p.selfRating] || 2.85;
+      }
+
+      function isPlayerAllowedInPool(player, poolIdx) {
+        const rule = state.poolRules[poolIdx] || "Open";
+        if (rule === "Women Only") return player.gender === "Female";
+        if (rule === "Men Only") return player.gender === "Male";
+        return true;
+      }
+
+      function smartSortRoster() {
+        if (!state.roster.length) {
+          showToast("Import players first.");
+          return;
+        }
+        const count = state.poolCount;
+        const openPools = [];
+        const womenPools = [];
+        const menPools = [];
+        for (let i = 0; i < count; i++) {
+          const r = state.poolRules[i] || "Open";
+          if (r === "Women Only") womenPools.push(i);
+          else if (r === "Men Only") menPools.push(i);
+          else openPools.push(i);
+        }
+
+        const women = state.roster.filter((p) => p.gender === "Female").sort((a, b) => computeScore(b) - computeScore(a));
+        const others = state.roster.filter((p) => p.gender !== "Female").sort((a, b) => computeScore(b) - computeScore(a));
+
+        if (womenPools.length > 0) {
+          women.forEach((p, i) => { p.assignedPool = womenPools[i % womenPools.length]; });
+        } else {
+          others.push(...women);
+        }
+
+        const targetForOthers = menPools.length > 0 ? menPools : openPools;
+        const sortedOthers = others.sort((a, b) => computeScore(b) - computeScore(a));
+        const poolSize = targetForOthers.length;
+        if (poolSize > 0) {
+          const chunk = Math.ceil(sortedOthers.length / poolSize);
+          sortedOthers.forEach((p, idx) => {
+            const pSlot = Math.min(poolSize - 1, Math.floor(idx / chunk));
+            p.assignedPool = targetForOthers[pSlot];
+          });
+        }
+
+        saveState();
+        renderRoster();
+        showToast("Players smart-sorted into pools!");
+      }
+
+      /* ---------------- Render Functions ---------------- */
+      function renderAll() {
+        applyModeUI();
+        document.getElementById("topbarTeamBadge").textContent = `${state.activeTeams.length} ${state.activeTeams.length === 1 ? "Team" : "Teams"}`;
+        document.getElementById("navRosterCount").textContent = state.roster.length;
+        document.getElementById("courtsInput").value = state.courtsAvailable;
+        document.getElementById("targetScoreInput").value = state.rotationTarget;
+        document.getElementById("rotateStepInput").value = state.rotationStep;
+        renderSchedule();
+        renderStandings();
+        renderRoster();
+        renderDraw();
+      }
+
+      function getTeamMembersText(teamId) {
+        const team = state.activeTeams.find((t) => t.teamId === teamId);
+        if (!team) return "";
+        return team.members.map((m) => m.name).join(", ");
+      }
+
+      function renderSchedule() {
+        const list = document.getElementById("matchesList");
+        const filtered = state.matches.filter((m) => {
+          const saved = m.scoreA !== "" && m.scoreB !== "";
+          if (matchFilter === "pending") return !saved;
+          if (matchFilter === "saved") return saved;
+          return true;
+        });
+
+        if (!filtered.length) {
+          list.innerHTML = `<div class="glass rounded-2xl p-6 text-center text-sm text-slate-400">No matches yet. Open the <strong>☰ menu &rarr; AI Roster &amp; Pools</strong>, sort players, run the <strong>Live Draw</strong>, and click <strong>Apply to Schedule</strong>.</div>`;
+          return;
+        }
+
+        const rotSteps = buildRotationSteps(state.rotationTarget, state.rotationStep);
+        list.innerHTML = filtered.map((m) => {
+          const a = m.scoreA === "" ? null : Number(m.scoreA);
+          const b = m.scoreB === "" ? null : Number(m.scoreB);
+          const isTie = a !== null && b !== null && a === b;
+          const teamANames = getTeamMembersText(m.teamA);
+          const teamBNames = getTeamMembersText(m.teamB);
+
+          const scoreHtml = isPlayerViewOnly
+            ? `<div class="flex items-center gap-2 font-extrabold text-lg">
+                <span class="px-3 py-1 rounded-xl bg-slate-900 border border-slate-700">${m.scoreA === "" ? "–" : escapeHtml(m.scoreA)}</span>
+                <span class="text-slate-500 text-xs">vs</span>
+                <span class="px-3 py-1 rounded-xl bg-slate-900 border border-slate-700">${m.scoreB === "" ? "–" : escapeHtml(m.scoreB)}</span>
+              </div>`
+            : `<div class="flex items-center gap-1.5">
+                <input type="number" min="0" data-mid="${m.id}" data-side="A" value="${m.scoreA}" class="score-input w-14 text-center rounded-xl bg-slate-900 border ${isTie ? "border-amber-400" : "border-slate-700"} py-1.5 font-extrabold text-sm text-white focus:outline-none focus:border-lime-400" placeholder="0" />
+                <span class="text-slate-500 text-xs font-bold">:</span>
+                <input type="number" min="0" data-mid="${m.id}" data-side="B" value="${m.scoreB}" class="score-input w-14 text-center rounded-xl bg-slate-900 border ${isTie ? "border-amber-400" : "border-slate-700"} py-1.5 font-extrabold text-sm text-white focus:outline-none focus:border-lime-400" placeholder="0" />
+              </div>`;
+
+          return `
+            <div class="glass rounded-2xl p-4 space-y-2.5">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-bold text-lime-300">Round ${m.round} &bull; ${escapeHtml(m.court)}</span>
+                ${isTie ? `<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">Tie not allowed</span>` : `<span class="text-slate-500">${m.id}</span>`}
+              </div>
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex-1 min-w-0">
+                  <div class="font-extrabold text-sm">${escapeHtml(m.teamA)}</div>
+                  <div class="text-[11px] text-slate-400 truncate">${escapeHtml(teamANames)}</div>
+                </div>
+                ${scoreHtml}
+                <div class="flex-1 min-w-0 sm:text-right">
+                  <div class="font-extrabold text-sm">${escapeHtml(m.teamB)}</div>
+                  <div class="text-[11px] text-slate-400 truncate">${escapeHtml(teamBNames)}</div>
+                </div>
+              </div>
+              <details class="pt-1">
+                <summary class="text-[11px] font-bold text-cyan-300 cursor-pointer select-none">Show A1–A4 Rotation (${escapeHtml(state.rotationTarget)} pts / every ${escapeHtml(state.rotationStep)})</summary>
+                <div class="flex flex-wrap gap-1.5 mt-2">
+                  ${rotSteps.map((s) => `<span class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[10px]"><strong>${s.range}:</strong> ${s.teamA} vs ${s.teamB}</span>`).join("")}
+                </div>
+              </details>
+            </div>
+          `;
+        }).join("");
+
+        list.querySelectorAll(".score-input").forEach((inp) => {
+          inp.addEventListener("input", (e) => {
+            const val = e.target.value;
+            if (val !== "" && Number(val) < 0) {
+              e.target.value = "0";
+            }
+            const match = state.matches.find((x) => x.id === e.target.dataset.mid);
+            if (!match) return;
+            if (e.target.dataset.side === "A") match.scoreA = e.target.value;
+            else match.scoreB = e.target.value;
+            saveState();
+            renderStandings();
+          });
+        });
+      }
+
+      function computeStandings() {
+        const stats = new Map();
+        state.activeTeams.forEach((t) => {
+          stats.set(t.teamId, { teamId: t.teamId, played: 0, wins: 0, losses: 0, pf: 0, pa: 0 });
+        });
+        state.matches.forEach((m) => {
+          if (m.scoreA === "" || m.scoreB === "") return;
+          const a = Number(m.scoreA);
+          const b = Number(m.scoreB);
+          if (isNaN(a) || isNaN(b) || a === b) return;
+          const sA = stats.get(m.teamA);
+          const sB = stats.get(m.teamB);
+          if (!sA || !sB) return;
+          sA.played++; sB.played++;
+          sA.pf += a; sA.pa += b;
+          sB.pf += b; sB.pa += a;
+          if (a > b) { sA.wins++; sB.losses++; }
+          else { sB.wins++; sA.losses++; }
+        });
+        return Array.from(stats.values()).sort((x, y) => (y.wins - x.wins) || ((y.pf - y.pa) - (x.pf - x.pa)) || (y.pf - x.pf));
+      }
+
+      function renderStandings() {
+        const tbody = document.getElementById("standingsBody");
+        const rows = computeStandings();
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="8" class="py-4 text-center text-slate-400">No teams applied yet.</td></tr>`;
+        } else {
+          tbody.innerHTML = rows.map((r, i) => `
+            <tr>
+              <td class="py-2 pr-2 font-bold text-slate-400">${i + 1}</td>
+              <td class="py-2 px-2 font-bold text-white">${escapeHtml(r.teamId)}</td>
+              <td class="py-2 px-2 text-center">${r.played}</td>
+              <td class="py-2 px-2 text-center text-emerald-300 font-bold">${r.wins}</td>
+              <td class="py-2 px-2 text-center text-rose-300">${r.losses}</td>
+              <td class="py-2 px-2 text-center">${r.pf}</td>
+              <td class="py-2 px-2 text-center">${r.pa}</td>
+              <td class="py-2 pl-2 text-center font-bold">${r.pf - r.pa > 0 ? "+" : ""}${r.pf - r.pa}</td>
+            </tr>
+          `).join("");
+        }
+
+        const grid = document.getElementById("standingsTeamsGrid");
+        grid.innerHTML = state.activeTeams.map((t) => `
+          <div class="rounded-xl bg-slate-900 border border-slate-800 p-3 space-y-1.5">
+            <div class="font-extrabold text-sm text-lime-300">${escapeHtml(t.teamId)}</div>
+            ${t.members.map((m) => `
+              <div class="flex items-center justify-between text-xs">
+                <span><strong class="text-slate-400 mr-1">${escapeHtml(m.slot)}:</strong>${escapeHtml(m.name)}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded-full border border-slate-700" style="color:${POOL_COLORS[m.poolIdx || 0]}">${POOL_LABELS[m.poolIdx || 0]}</span>
+              </div>
+            `).join("")}
+          </div>
+        `).join("");
+
+        document.getElementById("rotationRefBadge").textContent = `To ${state.rotationTarget} • Rotate every ${state.rotationStep}`;
+        const refSteps = buildRotationSteps(state.rotationTarget, state.rotationStep);
+        document.getElementById("rotationRefGrid").innerHTML = refSteps.map((s) => `
+          <div class="rounded-xl bg-slate-900 border border-slate-800 p-2.5 flex flex-col gap-0.5">
+            <span class="text-lime-300 font-bold">Points ${s.range}</span>
+            <span class="font-semibold">${s.teamA} vs ${s.teamB}</span>
+            <span class="text-[10px] text-slate-400">Out: ${s.out}</span>
+          </div>
+        `).join("");
+      }
+
+      function renderRoster() {
+        document.querySelectorAll("#rosterPoolCountBtns button").forEach((b) => {
+          const active = Number(b.dataset.pcount) === state.poolCount;
+          b.className = `px-3 py-1 rounded-lg text-xs font-bold ${active ? "bg-lime-400 text-slate-950" : "text-slate-300"}`;
+        });
+
+        const strip = document.getElementById("poolRulesStrip");
+        strip.innerHTML = "";
+        for (let i = 0; i < state.poolCount; i++) {
+          const count = state.roster.filter((p) => p.assignedPool === i).length;
+          strip.innerHTML += `
+            <div class="rounded-xl bg-slate-900 border border-slate-800 p-2.5 space-y-1.5" style="border-top: 3px solid ${POOL_COLORS[i]};">
+              <div class="flex items-center justify-between text-xs font-bold">
+                <span>${POOL_LABELS[i]}</span>
+                <span class="text-slate-400">${count} players</span>
+              </div>
+              <select data-ruleidx="${i}" class="pool-rule-select w-full rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-white">
+                <option value="Open" ${state.poolRules[i] === "Open" ? "selected" : ""}>Open</option>
+                <option value="Women Only" ${state.poolRules[i] === "Women Only" ? "selected" : ""}>Women Only</option>
+                <option value="Men Only" ${state.poolRules[i] === "Men Only" ? "selected" : ""}>Men Only</option>
+              </select>
+            </div>
+          `;
+        }
+        strip.querySelectorAll(".pool-rule-select").forEach((sel) => {
+          sel.addEventListener("change", (e) => {
+            state.poolRules[Number(e.target.dataset.ruleidx)] = e.target.value;
+            saveState();
+            renderRoster();
+          });
+        });
+
+        document.getElementById("rosterTotalCount").textContent = state.roster.length;
+        const rList = document.getElementById("rosterList");
+        if (!state.roster.length) {
+          rList.innerHTML = `<div class="text-xs text-slate-400 py-4 col-span-full text-center">No players yet. Paste CSV lines above or tap <strong>Load 16 Sample</strong>.</div>`;
+          return;
+        }
+        rList.innerHTML = state.roster.map((p) => `
+          <div class="rounded-xl bg-slate-900 border border-slate-800 p-3 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-bold text-sm truncate">${escapeHtml(p.name)}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 font-bold">${p.gender === "Female" ? "F" : p.gender === "Male" ? "M" : "?"}</span>
+                ${p.dupr ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 font-bold">DUPR ${escapeHtml(p.dupr)}</span>` : ""}
+              </div>
+              <div class="text-[11px] text-slate-400 truncate mt-0.5">${escapeHtml(p.selfRating || "Unrated")} ${p.notes ? "&bull; " + escapeHtml(p.notes) : ""}</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <span class="text-[10px] font-bold px-2 py-1 rounded-full border border-slate-700" style="color:${POOL_COLORS[p.assignedPool || 0]}">${POOL_LABELS[p.assignedPool || 0]}</span>
+              <button type="button" data-nudge="${p.id}" data-dir="-1" class="nudge-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">▲</button>
+              <button type="button" data-nudge="${p.id}" data-dir="1" class="nudge-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">▼</button>
+            </div>
+          </div>
+        `).join("");
+
+        rList.querySelectorAll(".nudge-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const p = state.roster.find((x) => x.id === btn.dataset.nudge);
+            if (!p) return;
+            const next = p.assignedPool + Number(btn.dataset.dir);
+            if (next < 0 || next >= state.poolCount) return;
+            if (!isPlayerAllowedInPool(p, next)) {
+              showToast(`Blocked: ${POOL_LABELS[next]} is ${state.poolRules[next]}.`);
+              return;
+            }
+            p.assignedPool = next;
+            saveState();
+            renderRoster();
+          });
+        });
+      }
+
+      /* ---------------- Live Draw Stage ---------------- */
+      function prepareDraw() {
+        const pools = [];
+        for (let i = 0; i < state.poolCount; i++) {
+          pools.push({
+            idx: i,
+            name: POOL_LABELS[i],
+            remaining: shuffleArray(state.roster.filter((p) => p.assignedPool === i))
+          });
+        }
+        const maxTeams = Math.min(...pools.map((p) => p.remaining.length));
+        if (!maxTeams || !Number.isFinite(maxTeams)) {
+          showToast("Each active pool needs at least 1 player to draw teams.");
+          return;
+        }
+        const teams = [];
+        const steps = [];
+        for (let t = 1; t <= maxTeams; t++) {
+          const members = [];
+          pools.forEach((pool, pIdx) => {
+            const picked = pool.remaining.shift();
+            if (picked) {
+              const member = { name: picked.name, poolIdx: pool.idx, slot: SLOT_LABELS[pIdx] || `P${pIdx + 1}` };
+              members.push(member);
+              steps.push({ teamIdx: t - 1, teamId: `Team ${t}`, ...member });
+            }
+          });
+          teams.push({ teamId: `Team ${t}`, members });
+        }
+        const unassigned = pools.flatMap((p) => p.remaining.map((x) => ({ name: x.name, poolIdx: p.idx })));
+        state.drawSession = { teams, unassigned, steps, revealedCount: 0 };
+        saveState();
+        renderDraw();
+        showToast(`Shuffled! Ready to reveal ${teams.length} teams.`);
+      }
+
+      function renderDraw() {
+        const d = state.drawSession;
+        const grid = document.getElementById("drawTeamsGrid");
+        const nextBtn = document.getElementById("revealNextPickBtn");
+        const allBtn = document.getElementById("revealAllPicksBtn");
+        const applyBtn = document.getElementById("applyTeamsToScheduleBtn");
+        const status = document.getElementById("drawStatusText");
+
+        if (!d) {
+          grid.innerHTML = `<div class="glass rounded-2xl p-6 text-center text-sm text-slate-400 col-span-full">Tap <strong>Shuffle Pools</strong> above to prepare the live team draw.</div>`;
+          nextBtn.disabled = true; allBtn.disabled = true; applyBtn.disabled = true;
+          document.getElementById("drawReservesBox").classList.add("hidden");
+          return;
+        }
+
+        const total = d.steps.length;
+        nextBtn.disabled = d.revealedCount >= total;
+        allBtn.disabled = d.revealedCount >= total;
+        applyBtn.disabled = d.revealedCount < total;
+        status.textContent = d.revealedCount >= total
+          ? `Draw complete! ${d.teams.length} teams ready to apply.`
+          : `Revealed ${d.revealedCount} / ${total} picks.`;
+
+        const revealedMap = d.teams.map(() => []);
+        for (let i = 0; i < d.revealedCount; i++) {
+          revealedMap[d.steps[i].teamIdx].push(d.steps[i]);
+        }
+
+        grid.innerHTML = d.teams.map((team, idx) => `
+          <div class="glass rounded-2xl p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-sm text-lime-300">${escapeHtml(team.teamId)}</span>
+              <span class="text-[11px] text-slate-400">${revealedMap[idx].length} / ${team.members.length}</span>
+            </div>
+            <div class="space-y-1.5">
+              ${revealedMap[idx].map((m) => `
+                <div class="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800">
+                  <span><strong class="text-lime-300 mr-1">${m.slot}</strong>${escapeHtml(m.name)}</span>
+                  <span class="text-[10px]" style="color:${POOL_COLORS[m.poolIdx]}">${POOL_LABELS[m.poolIdx]}</span>
+                </div>
+              `).join("") || `<div class="text-xs text-slate-500 italic py-2">Waiting for draw...</div>`}
+            </div>
+          </div>
+        `).join("");
+
+        const resBox = document.getElementById("drawReservesBox");
+        if (d.unassigned && d.unassigned.length) {
+          resBox.classList.remove("hidden");
+          document.getElementById("drawReservesList").innerHTML = d.unassigned.map((r) => `
+            <span class="px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-xs">${escapeHtml(r.name)} <span style="color:${POOL_COLORS[r.poolIdx]}">(${POOL_LABELS[r.poolIdx]})</span></span>
+          `).join("");
+        } else {
+          resBox.classList.add("hidden");
+        }
+      }
+
+      /* ---------------- Firebase Live Sync ---------------- */
+      function updateLiveSyncBadge(text, tone) {
+        const btn = document.getElementById("liveSyncBadgeBtn");
+        btn.textContent = text;
+        if (tone === "ok") btn.className = "px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
+        else if (tone === "warn") btn.className = "px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-amber-500/40 bg-amber-500/15 text-amber-300";
+        else btn.className = "px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-800 text-slate-200";
+      }
+
+      function pushLiveState() {
+        if (!firestoreDb || !syncConfig || !syncConfig.roomId || isPlayerViewOnly) return;
+        const payload = {
+          courtsAvailable: Number(state.courtsAvailable) || 2,
+          rotationTarget: Number(state.rotationTarget) || 21,
+          rotationStep: Number(state.rotationStep) || 4,
+          activeTeams: state.activeTeams,
+          matches: state.matches,
+          updatedAt: new Date().toISOString()
+        };
+        firestoreDb.collection("dreambreaker_rooms").doc(syncConfig.roomId).set(payload, { merge: true })
+          .then(() => {
+            updateLiveSyncBadge(`Live: ${syncConfig.roomId}`, "ok");
+            document.getElementById("syncStatusNote").textContent = `Connected • Last pushed ${new Date().toLocaleTimeString()}`;
+          })
+          .catch((err) => {
+            updateLiveSyncBadge("Live: Error", "warn");
+            document.getElementById("syncStatusNote").textContent = `Push error: ${err.message}`;
+          });
+      }
+
+      function connectLiveSync(cfg, pushNow) {
+        if (!cfg || !cfg.roomId || !cfg.firebaseConfig || typeof window.firebase === "undefined") return false;
+        try {
+          if (typeof liveUnsubscribe === "function") liveUnsubscribe();
+          const appName = "dreambreakerLiveApp";
+          const existing = window.firebase.apps.find((a) => a.name === appName);
+          const app = existing || window.firebase.initializeApp(cfg.firebaseConfig, appName);
+          firestoreDb = app.firestore();
+          saveSyncConfig(cfg);
+          updateLiveSyncBadge(`Live: ${cfg.roomId}`, "ok");
+          liveUnsubscribe = firestoreDb.collection("dreambreaker_rooms").doc(cfg.roomId).onSnapshot((doc) => {
+            if (!doc.exists || !isPlayerViewOnly) return;
+            const data = doc.data();
+            isApplyingRemote = true;
+            state.courtsAvailable = Number(data.courtsAvailable) || 2;
+            state.rotationTarget = Number(data.rotationTarget) || 21;
+            state.rotationStep = Number(data.rotationStep) || 4;
+            state.activeTeams = Array.isArray(data.activeTeams) ? data.activeTeams : [];
+            state.matches = Array.isArray(data.matches) ? data.matches : [];
+            renderAll();
+            isApplyingRemote = false;
+          }, (err) => {
+            updateLiveSyncBadge("Live: Error", "warn");
+            console.warn("Live listener error:", err);
+          });
+          if (pushNow && !isPlayerViewOnly) pushLiveState();
+          return true;
+        } catch (err) {
+          updateLiveSyncBadge("Live: Error", "warn");
+          return false;
+        }
+      }
+
+      /* ---------------- Event Wiring ---------------- */
+      document.getElementById("menuOpenBtn").addEventListener("click", openDrawer);
+      document.getElementById("menuCloseBtn").addEventListener("click", closeDrawer);
+      drawerBackdrop.addEventListener("click", closeDrawer);
+      document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.nav)));
+      document.getElementById("topbarTeamBadge").addEventListener("click", () => switchView("standings"));
+
+      document.getElementById("modeToggleBtn").addEventListener("click", () => {
+        isPlayerViewOnly = !isPlayerViewOnly;
+        if (isPlayerViewOnly) switchView("schedule");
+        else renderAll();
+      });
+
+      document.getElementById("sharePlayerLinkBtn").addEventListener("click", () => {
+        if (!state.activeTeams.length) return showToast("Apply teams to the schedule first.");
+        const baseUrl = window.location.href.split("#")[0];
+        let url;
+        if (firestoreDb && syncConfig && syncConfig.roomId) {
+          url = `${baseUrl}#live=${encodeURIComponent(syncConfig.roomId)}`;
+        } else {
+          const snap = {
+            courtsAvailable: state.courtsAvailable,
+            rotationTarget: state.rotationTarget,
+            rotationStep: state.rotationStep,
+            activeTeams: state.activeTeams,
+            matches: state.matches
+          };
+          url = `${baseUrl}#view=${encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(snap)))))}`;
+        }
+        copyTextToClipboard(url, firestoreDb && syncConfig ? "Copied LIVE link!" : "Copied Player View-Only link!");
+      });
+
+      document.querySelectorAll("#matchFilterGroup button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          matchFilter = btn.dataset.filter;
+          document.querySelectorAll("#matchFilterGroup button").forEach((b) => {
+            b.className = b === btn ? "filter-btn px-3 py-1 rounded-lg text-xs font-bold bg-lime-400 text-slate-950" : "filter-btn px-3 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white";
+          });
+          renderSchedule();
+        });
+      });
+
+      document.getElementById("copyResultsWhatsAppBtn").addEventListener("click", () => {
+        const lines = ["🏓 *DREAMBREAKER RESULTS*"];
+        state.matches.forEach((m) => {
+          const score = (m.scoreA !== "" && m.scoreB !== "") ? `${m.scoreA}-${m.scoreB}` : "TBD";
+          lines.push(`R${m.round} (${m.court}): ${m.teamA} vs ${m.teamB} [${score}]`);
+        });
+        copyTextToClipboard(lines.join("\n"), "Copied WhatsApp results!");
+      });
+
+      document.getElementById("courtsInput").addEventListener("change", (e) => {
+        state.courtsAvailable = Math.max(1, Number(e.target.value) || 2);
+        if (state.activeTeams.length) {
+          state.matches = generateRoundRobin(state.activeTeams, state.courtsAvailable);
+        }
+        saveState();
+        renderSchedule();
+      });
+      document.getElementById("targetScoreInput").addEventListener("change", (e) => {
+        state.rotationTarget = Math.max(5, Number(e.target.value) || 21);
+        saveState(); renderSchedule(); renderStandings();
+      });
+      document.getElementById("rotateStepInput").addEventListener("change", (e) => {
+        state.rotationStep = Math.max(1, Number(e.target.value) || 4);
+        saveState(); renderSchedule(); renderStandings();
+      });
+
+      document.querySelectorAll("#rosterPoolCountBtns button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.poolCount = Number(btn.dataset.pcount);
+          state.roster.forEach((p) => { if (p.assignedPool >= state.poolCount) p.assignedPool = state.poolCount - 1; });
+          saveState(); renderRoster();
+        });
+      });
+
+      document.getElementById("importLinesBtn").addEventListener("click", () => {
+        const lines = document.getElementById("bulkImportInput").value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        if (!lines.length) return showToast("Paste CSV lines first.");
+        lines.forEach((line, idx) => {
+          const [name, dupr, reliability, selfRating, gender, ...notesParts] = line.split(",").map((s) => s.trim());
+          if (!name) return;
+          state.roster.push({
+            id: `p_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            name,
+            dupr: dupr || "",
+            reliability: reliability || "Medium",
+            selfRating: selfRating || "Intermediate",
+            gender: (gender || "").toLowerCase().startsWith("f") ? "Female" : (gender || "").toLowerCase().startsWith("m") ? "Male" : "Unspecified",
+            notes: notesParts.join(", "),
+            assignedPool: 0
+          });
+        });
+        document.getElementById("bulkImportInput").value = "";
+        saveState(); renderRoster();
+        showToast(`Imported ${lines.length} players!`);
+      });
+
+      document.getElementById("loadSampleRosterBtn").addEventListener("click", () => {
+        state.poolCount = 4;
+        state.poolRules = ["Open", "Open", "Open", "Women Only"];
+        state.roster = [
+          { name: "Amir", dupr: "3.85", gender: "Male", selfRating: "Anchor/Strong" },
+          { name: "Hakim", dupr: "3.72", gender: "Male", selfRating: "Anchor/Strong" },
+          { name: "Faris", dupr: "3.68", gender: "Male", selfRating: "Anchor/Strong" },
+          { name: "Daniel Tan", dupr: "3.62", gender: "Male", selfRating: "Anchor/Strong" },
+          { name: "Kevin Lim", dupr: "3.58", gender: "Male", selfRating: "Intermediate" },
+          { name: "Ryan Chong", dupr: "3.54", gender: "Male", selfRating: "Intermediate" },
+          { name: "Haziq", dupr: "3.50", gender: "Male", selfRating: "Intermediate" },
+          { name: "Adam", dupr: "3.30", gender: "Male", selfRating: "Intermediate" },
+          { name: "Irfan", dupr: "3.15", gender: "Male", selfRating: "Developing" },
+          { name: "Wei Jie", dupr: "3.05", gender: "Male", selfRating: "Developing" },
+          { name: "Aiman", dupr: "2.95", gender: "Male", selfRating: "Developing" },
+          { name: "Darren", dupr: "2.85", gender: "Male", selfRating: "Developing" },
+          { name: "Zan", dupr: "3.78", gender: "Female", selfRating: "Anchor/Strong" },
+          { name: "Mei Ling", dupr: "3.55", gender: "Female", selfRating: "Anchor/Strong" },
+          { name: "Sarah", dupr: "3.40", gender: "Female", selfRating: "Intermediate" },
+          { name: "Nadia", dupr: "3.28", gender: "Female", selfRating: "Intermediate" }
+        ].map((p, i) => ({ id: `sample_${i}`, reliability: "High", notes: "", assignedPool: 0, ...p }));
+        smartSortRoster();
+      });
+
+      document.getElementById("smartSortBtn").addEventListener("click", smartSortRoster);
+      document.getElementById("clearRosterBtn").addEventListener("click", () => {
+        openConfirm("Clear Roster?", "Remove all players from the roster?", () => {
+          state.roster = []; saveState(); renderRoster();
+        });
+      });
+
+      document.getElementById("prepareDrawBtn").addEventListener("click", prepareDraw);
+      document.getElementById("revealNextPickBtn").addEventListener("click", () => {
+        if (!state.drawSession || state.drawSession.revealedCount >= state.drawSession.steps.length) return;
+        state.drawSession.revealedCount++;
+        saveState(); renderDraw();
+      });
+      document.getElementById("revealAllPicksBtn").addEventListener("click", () => {
+        if (!state.drawSession) return;
+        state.drawSession.revealedCount = state.drawSession.steps.length;
+        saveState(); renderDraw();
+      });
+      document.getElementById("applyTeamsToScheduleBtn").addEventListener("click", () => {
+        if (!state.drawSession) return;
+        state.activeTeams = state.drawSession.teams;
+        state.matches = generateRoundRobin(state.activeTeams, state.courtsAvailable);
+        saveState(); switchView("schedule");
+        showToast("Teams applied & schedule generated!");
+      });
+
+      document.getElementById("navResetAllBtn").addEventListener("click", () => {
+        openConfirm("Reset All Data?", "This clears all players, pools, teams, and scores.", () => {
+          state = createDefaultState();
+          saveState(); renderAll(); closeDrawer();
+          showToast("All data reset.");
+        });
+      });
+
+      // Live Sync Modal Wiring
+      const syncModal = document.getElementById("liveSyncModal");
+      document.getElementById("liveSyncBadgeBtn").addEventListener("click", () => {
+        const cur = syncConfig || loadSyncConfig();
+        document.getElementById("syncRoomIdInput").value = cur ? cur.roomId : "";
+        document.getElementById("syncFirebaseConfigInput").value = cur ? JSON.stringify(cur.firebaseConfig, null, 2) : "";
+        syncModal.classList.add("open");
+      });
+      document.getElementById("genRoomIdBtn").addEventListener("click", () => {
+        document.getElementById("syncRoomIdInput").value = `db-${Math.random().toString(36).slice(2, 7)}`;
+      });
+      document.getElementById("closeSyncModalBtn").addEventListener("click", () => syncModal.classList.remove("open"));
+      document.getElementById("disconnectSyncBtn").addEventListener("click", () => {
+        if (typeof liveUnsubscribe === "function") liveUnsubscribe();
+        firestoreDb = null;
+        saveSyncConfig(null);
+        updateLiveSyncBadge("Live: Off", "off");
+        showToast("Live sync disconnected.");
+      });
+      document.getElementById("connectSyncBtn").addEventListener("click", () => {
+        const roomId = document.getElementById("syncRoomIdInput").value.trim().replace(/[^a-zA-Z0-9_-]/g, "");
+        if (!roomId) return showToast("Enter a valid Room ID.");
+        try {
+          const parsed = JSON.parse(document.getElementById("syncFirebaseConfigInput").value.trim());
+          if (!parsed.projectId || !parsed.apiKey) return showToast("Config needs apiKey & projectId.");
+          if (connectLiveSync({ roomId, firebaseConfig: parsed }, !isPlayerViewOnly)) {
+            syncModal.classList.remove("open");
+            showToast(`Connected to ${roomId}`);
+          }
+        } catch (err) {
+          showToast("Invalid JSON config.");
+        }
+      });
+
+      document.getElementById("confirmCancelBtn").addEventListener("click", () => document.getElementById("confirmModal").classList.remove("open"));
+      document.getElementById("confirmOkBtn").addEventListener("click", () => {
+        document.getElementById("confirmModal").classList.remove("open");
+        if (typeof confirmAction === "function") confirmAction();
+      });
+
+      window.onload = function () {
+        const savedSync = loadSyncConfig();
+        if (savedSync) connectLiveSync(syncConfig || savedSync, false);
+        renderAll();
+      };
+    })();
+  </script>
+</body>
+</html>
