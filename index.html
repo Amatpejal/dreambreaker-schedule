@@ -718,10 +718,16 @@
               </div>`;
 
           return `
-            <div class="glass rounded-2xl p-4 space-y-2.5">
+            <div class="glass rounded-2xl p-4 space-y-2.5" id="match-card-${m.id}">
               <div class="flex items-center justify-between text-[11px]">
                 <span class="font-bold text-lime-300">Round ${m.round} &bull; ${escapeHtml(m.court)}</span>
-                ${isTie ? `<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">Tie not allowed</span>` : `<span class="text-slate-500">${m.id}</span>`}
+                <span id="match-status-${m.id}">
+                  ${isTie
+                    ? `<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">Tie not allowed</span>`
+                    : (a !== null && b !== null
+                      ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">Saved ✓</span>`
+                      : `<span class="text-slate-500">${m.id}</span>`)}
+                </span>
               </div>
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="flex-1 min-w-0">
@@ -745,6 +751,20 @@
         }).join("");
 
         list.querySelectorAll(".score-input").forEach((inp) => {
+          const updateMatchCardStatus = (match) => {
+            const statusEl = document.getElementById(`match-status-${match.id}`);
+            if (!statusEl) return;
+            const a = match.scoreA === "" ? null : Number(match.scoreA);
+            const b = match.scoreB === "" ? null : Number(match.scoreB);
+            if (a !== null && b !== null && a === b) {
+              statusEl.innerHTML = `<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">Tie not allowed</span>`;
+            } else if (a !== null && b !== null) {
+              statusEl.innerHTML = `<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">Saved ✓</span>`;
+            } else {
+              statusEl.innerHTML = `<span class="text-slate-500">${match.id}</span>`;
+            }
+          };
+
           inp.addEventListener("input", (e) => {
             const val = e.target.value;
             if (val !== "" && Number(val) < 0) {
@@ -754,8 +774,21 @@
             if (!match) return;
             if (e.target.dataset.side === "A") match.scoreA = e.target.value;
             else match.scoreB = e.target.value;
+            updateMatchCardStatus(match);
             saveState();
             renderStandings();
+          });
+
+          inp.addEventListener("change", (e) => {
+            const match = state.matches.find((x) => x.id === e.target.dataset.mid);
+            if (!match) return;
+            updateMatchCardStatus(match);
+            saveState();
+            if (!isPlayerViewOnly && firestoreDb && syncConfig && syncConfig.roomId) {
+              clearTimeout(syncPushTimer);
+              pushLiveState();
+              showToast(`Saved ${match.teamA} vs ${match.teamB} & synced live!`);
+            }
           });
         });
       }
