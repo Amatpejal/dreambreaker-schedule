@@ -1021,6 +1021,23 @@
           const isSaved = hasBoth && !isTie && sa >= 0 && sb >= 0;
           return { ...m, courtLabel, isTie, isSaved };
         }).filter((m) => {
+          if (scheduleFilter === "pending") return !m.isSaved;
+          if (scheduleFilter === "saved") return m.isSaved;
+          return true;
+        });
+
+        if (filtered.length === 0) {
+          container.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-sm text-slate-400">No matches match the <strong>${scheduleFilter}</strong> filter.</div>`;
+          return;
+        }
+
+        container.innerHTML = filtered.map((m) => {
+          const badgeHtml = m.isTie
+            ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">Tie not allowed</span>`
+            : m.isSaved
+              ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Saved ✓</span>`
+              : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400">Pending</span>`;
+
           const rotHtml = segs.map((s) => {
             const teamAObj = state.teams.find((t) => t.teamId === m.teamA);
             const teamBObj = state.teams.find((t) => t.teamId === m.teamB);
