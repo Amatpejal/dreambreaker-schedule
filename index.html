@@ -1007,7 +1007,9 @@
             if (side === "A") match.scoreA = val; else match.scoreB = val;
             updateMatchCardBadge(match);
             renderStandings();
-            saveState(false);
+            // Save to localStorage ONLY while typing so the keyboard never dismisses
+            state.updatedAt = Date.now();
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
           });
           inp.addEventListener("change", (e) => {
             const mid = e.target.dataset.mid;
@@ -1362,10 +1364,18 @@
           }
           fbUnsub = docRef.onSnapshot((snap) => {
             if (!snap.exists) {
-              if (asViewer) $("syncStatusNote").textContent = "Waiting for Host to publish room data...";
+              if (asViewer) {
+                $("syncStatusNote").textContent = "Waiting for Host to publish room data...";
+                showToast("Waiting for Host to connect room: " + liveRoomId);
+              }
               return;
             }
             const data = snap.data();
+            // Skip echo on Host while typing in a score box so the mobile keyboard never dismisses
+            const activeEl = document.activeElement;
+            const isHostTyping = !isPlayerView && !asViewer && activeEl && activeEl.classList && activeEl.classList.contains("score-input");
+            if (isHostTyping) return;
+
             if (isPlayerView || asViewer || (data.updatedAt && data.updatedAt > (state.updatedAt || 0))) {
               if (Array.isArray(data.teams)) state.teams = data.teams;
               if (Array.isArray(data.matches)) state.matches = data.matches;
